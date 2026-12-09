@@ -1,0 +1,126 @@
+/* PO Journey card - D365 F&O look (Fluent: white surface, Segoe UI, #0078d4). Scoped under .poj */
+
+.poj {
+    --fg: #323130; --muted: #605e5c; --soft: #a19f9d; --line: #edebe9; --line2: #c8c6c4; --hover: #f3f2f1;
+    --accent: #0078d4; --ok: #107c10; --err: #a4262c;
+    --top: 116px; --dot: 48px;
+    --ease: cubic-bezier(0.1, 0.9, 0.2, 1);
+    --spring: cubic-bezier(0.34, 1.45, 0.64, 1); --spring-ms: 500ms;   /* replaced by a real spring from JS */
+    box-sizing: border-box; width: 100%; padding: 20px 24px; background: #fff; color: var(--fg);
+    font-family: "Segoe UI", "Segoe UI Web (West European)", -apple-system, Roboto, "Helvetica Neue", sans-serif;
+    font-size: 14px; line-height: 20px;
+}
+.poj *, .poj *::before, .poj *::after { box-sizing: border-box; }
+.poj button { font: inherit; }
+
+/* header */
+.poj-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.poj-id { font-size: 20px; line-height: 28px; font-weight: 600; }
+.poj-sub { font-size: 13px; color: var(--muted); white-space: pre; }
+.poj-close { width: 32px; height: 32px; border: 0; background: transparent; color: var(--muted); font-size: 14px; cursor: pointer; }
+.poj-close:hover { background: var(--hover); color: var(--fg); }
+
+/* timeline */
+.poj-scroll { overflow-x: auto; overflow-y: hidden; margin-top: 12px; }
+.poj-flow { position: relative; display: grid; padding: 4px 0 8px; }
+
+/* the track: always visible end to end (dashed = not reached yet), solid blue = travelled */
+.poj-rail {
+    position: absolute; top: calc(4px + var(--top) + var(--dot) / 2 - 1px); height: 2px; transform-origin: left center;
+    background: repeating-linear-gradient(90deg, var(--line2) 0 6px, transparent 6px 11px);
+}
+[dir="rtl"] .poj-rail { transform-origin: right center; }
+.poj-rail-fill { position: relative; height: 100%; width: 0; background: var(--accent); }
+
+/* light that keeps running along the travelled line once everything has landed */
+.poj-rail-fill.is-live::before {
+    content: ""; position: absolute; inset: -1px 0; pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.95), transparent) no-repeat;
+    background-size: 140px 100%; animation: poj-sweep 2.8s cubic-bezier(.5, 0, .2, 1) infinite;
+}
+[dir="rtl"] .poj-rail-fill.is-live::before { animation-direction: reverse; }
+
+/* comet at the head of the line while it travels */
+.poj-comet { position: absolute; top: -4px; inset-inline-end: -5px; width: 64px; height: 10px; opacity: 0; pointer-events: none; }
+[dir="rtl"] .poj-comet { transform: scaleX(-1); }
+.poj-comet::before {
+    content: ""; position: absolute; left: 0; right: 5px; top: 3px; height: 4px; border-radius: 4px;
+    background: linear-gradient(90deg, rgba(0,120,212,0), rgba(0,120,212,.45)); filter: blur(1.5px);
+}
+.poj-comet::after {
+    content: ""; position: absolute; right: 0; top: 0; width: 10px; height: 10px; border-radius: 50%;
+    background: var(--accent); box-shadow: 0 0 0 4px rgba(0,120,212,.18), 0 0 10px rgba(0,120,212,.55);
+}
+
+.poj-col { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 0 8px 4px; border-radius: 2px; transition: background .2s; }
+.poj-col:hover { background: #faf9f8; }
+
+/* above the circle */
+.poj-top { height: var(--top); width: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding-bottom: 10px; }
+.poj-title { font-weight: 600; font-size: 14px; white-space: nowrap; }
+.poj-date { font-size: 12px; color: var(--muted); }
+.poj-entry { display: flex; justify-content: center; gap: 8px; font-size: 12px; line-height: 18px; white-space: nowrap; }
+.poj-entry-date { color: var(--muted); }
+.poj-entry b { font-weight: 600; }
+.poj-entry-tag { color: #8a6d00; }
+.poj-entry-more { color: var(--accent); }
+
+/* circle */
+.poj-dot { position: relative; width: var(--dot); height: var(--dot); flex: none; opacity: .3; transition: transform var(--spring-ms) var(--spring); }
+.poj-col.is-in .poj-dot { opacity: 1; }
+.poj-col:hover .poj-dot { transform: scale(1.1); }
+.poj-dot-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+[dir="rtl"] .poj-dot-ring { transform: rotate(-90deg) scaleY(-1); }
+.poj-dot-bg { fill: #fff; stroke: var(--line2); stroke-width: 3; transition: fill .35s var(--ease), stroke .35s var(--ease); }
+.poj-dot-fg { fill: none; stroke: var(--accent); stroke-width: 3; }
+.poj-dot-pct { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+.poj-dot-icon { position: absolute; inset: 12px; width: 24px; height: 24px; opacity: 0; }
+.poj-dot-icon path { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: square; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .45s var(--ease) .1s; }
+.poj-ripple { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; pointer-events: none; }
+
+.is-done .poj-dot-bg { fill: var(--ok); stroke: var(--ok); }
+.is-warn .poj-dot-bg { fill: var(--err); stroke: var(--err); }
+.is-done .poj-dot-fg, .is-warn .poj-dot-fg { opacity: 0; }
+.is-done .poj-dot-icon, .is-warn .poj-dot-icon { opacity: 1; }
+.is-done .poj-dot-icon path, .is-warn .poj-dot-icon path { stroke-dashoffset: 0; }
+
+/* the stage that is still open breathes */
+.poj-col.is-current .poj-dot::after {
+    content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid var(--accent);
+    animation: poj-breathe 2.4s cubic-bezier(.2, .6, .3, 1) infinite; pointer-events: none;
+}
+.poj-col.is-current.is-warn .poj-dot::after { border-color: var(--err); }
+
+/* below the circle */
+.poj-bottom { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 10px; }
+.poj-hl { display: inline-flex; gap: 6px; padding: 2px 8px; border-radius: 2px; font-size: 12px; white-space: nowrap; }
+.poj-hl b { font-weight: 600; }
+.poj-hl.is-total   { background: #deecf9; color: #004578; font-size: 13px; }
+.poj-hl.is-done    { background: #dff6dd; color: #0b5a08; }
+.poj-hl.is-partial { background: #deecf9; color: #004578; }
+.poj-hl.is-rest    { background: #fff4ce; color: #6d5700; }
+.poj-hl.is-late    { background: #fde7e9; color: var(--err); }
+.poj-meta { font-size: 12px; color: var(--muted); }
+.poj-btn {
+    margin-top: 4px; height: 28px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 2px;
+    background: #fff; color: var(--fg); font-size: 13px; cursor: pointer; transition: background .15s, border-color .15s;
+}
+.poj-btn:hover { background: var(--hover); border-color: #8a8886; }
+.poj-col.is-pending .poj-title { color: var(--soft); }
+
+/* insights (D365 message bars) */
+.poj-insights { margin-top: 8px; }
+.poj-insight { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 6px 12px; margin-top: 4px; font-size: 13px; background: #f3f2f1; }
+.poj-insight-ico { width: 16px; text-align: center; font-weight: 700; flex: none; }
+.poj-insight.is-ok   { background: #dff6dd; } .poj-insight.is-ok .poj-insight-ico   { color: var(--ok); }
+.poj-insight.is-warn { background: #fff4ce; } .poj-insight.is-warn .poj-insight-ico { color: #797673; }
+.poj-insight.is-risk { background: #fde7e9; } .poj-insight.is-risk .poj-insight-ico { color: var(--err); }
+.poj-insight.is-info .poj-insight-ico { color: var(--accent); }
+
+/* scramble text: unsettled characters are dim, settled ones take the normal colour */
+.poj-c { color: var(--soft); }
+.poj-c.ok { color: inherit; }
+.poj-hl b, .poj-entry b, .poj-date, .poj-entry-date, .poj-id { font-variant-numeric: tabular-nums; }
+
+@keyframes poj-sweep { from { background-position: -140px 0; } to { background-position: calc(100% + 140px) 0; } }
+@keyframes poj-breathe { 0% { transform: scale(.9); opacity: .65; } 70%, 100% { transform: scale(1.4); opacity: 0; } }

@@ -1,0 +1,6 @@
+﻿Journey=Purchase order journey
+JourneyHelp=Follow the purchase order from creation to payment: confirmations, product receipts, vendor invoices and payments.
+Button=PO journey
+Group=Tracking
+PrivView=View purchase order journey
+NoOrder=Open the purchase order journey from a purchase order.

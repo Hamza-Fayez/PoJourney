@@ -1,0 +1,83 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+	<Name>PoJourneyDialog</Name>
+	<SourceCode>
+		<Methods xmlns="">
+			<Method>
+				<Name>classDeclaration</Name>
+				<Source><![CDATA[
+[Form]
+public class PoJourneyDialog extends FormRun
+{
+}
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Takes the purchase order from the calling form (or from the parm of a deep link) and plays its journey.
+    /// </summary>
+    public void init()
+    {
+        PurchTable purchTable;
+
+        super();
+
+        if (element.args() && element.args().dataset() == tableNum(PurchTable))
+        {
+            purchTable = element.args().record() as PurchTable;
+        }
+        else if (element.args() && element.args().parm())
+        {
+            purchTable = PurchTable::find(element.args().parm());
+        }
+
+        if (!purchTable)
+        {
+            throw error("@POJ:NoOrder");
+        }
+
+        JourneyCard.show(purchTable);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+		<DataSources xmlns="" />
+		<DataControls xmlns="" />
+		<Members xmlns="" />
+	</SourceCode>
+	<DataSources />
+	<Design>
+		<AllowUserSetup xmlns="">No</AllowUserSetup>
+		<Caption xmlns="">@POJ:Journey</Caption>
+		<Frame xmlns="">Dialog</Frame>
+		<HeightMode xmlns="">SizeToContent</HeightMode>
+		<HideToolbar xmlns="">Yes</HideToolbar>
+		<Pattern xmlns="">Custom</Pattern>
+		<PatternVersion xmlns="">1.1</PatternVersion>
+		<SaveSize xmlns="">No</SaveSize>
+		<Scrollbars xmlns="">No</Scrollbars>
+		<StatusBarStyle xmlns="">None</StatusBarStyle>
+		<ViewEditMode xmlns="">View</ViewEditMode>
+		<WidthMode xmlns="">SizeToContent</WidthMode>
+		<WindowType xmlns="">Popup</WindowType>
+		<Controls xmlns="">
+			<AxFormControl xmlns="">
+				<Name>JourneyCard</Name>
+				<AutoDeclaration>Yes</AutoDeclaration>
+				<Height>480</Height>
+				<HeightMode>Manual</HeightMode>
+				<Width>1120</Width>
+				<WidthMode>Manual</WidthMode>
+				<FormControlExtension>
+					<Name>PoJourneyControl</Name>
+					<ExtensionComponents />
+					<ExtensionProperties />
+				</FormControlExtension>
+			</AxFormControl>
+		</Controls>
+	</Design>
+	<Parts />
+</AxForm>

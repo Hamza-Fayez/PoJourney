@@ -1,0 +1,17 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>PoJourneyControlBuild</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Design-time side of the purchase order journey control. It has no design properties:
+/// everything the card shows is read at run time by <c>PoJourneyDataProvider</c>.
+/// </summary>
+[FormDesignControlAttribute("Purchase order journey")]
+public class PoJourneyControlBuild extends FormBuildControl
+{
+}
+]]></Declaration>
+		<Methods />
+	</SourceCode>
+</AxClass>

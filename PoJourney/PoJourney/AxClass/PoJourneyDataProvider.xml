@@ -1,0 +1,492 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>PoJourneyDataProvider</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Collects the lifecycle of one purchase order and serializes it as JSON for
+/// <c>PoJourneyControl</c>:
+///   approval > confirmation > product receipt > vendor invoice > payment > closed
+/// plus "insights" (late delivery, 3-way-match gap, pending invoices, overdue payment).
+/// Amounts are in the PO currency. Order / receipt / invoice progress use line amounts
+/// excluding tax; payment progress is measured against the invoiced amount incl. tax.
+/// </summary>
+public final class PoJourneyDataProvider
+{
+    PurchTable  purchTable;
+    TransDate   today;
+
+    real        orderTotal;
+    real        receivedValue;
+    real        invoicedNet;
+    real        invoicedGross;
+    real        paidAmount;
+    real        overdueAmount;
+    TransDate   oldestOverdueDate;
+    int         pendingInvoiceCount;
+    boolean     isRejected;
+    boolean     isClosed;
+
+    str         stagesJson;
+    str         insightsJson;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>buildJson</Name>
+				<Source><![CDATA[
+    public static str buildJson(PurchTable _purchTable)
+    {
+        PoJourneyDataProvider provider = new PoJourneyDataProvider();
+
+        provider.init(_purchTable);
+
+        return provider.toJson();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    private void init(PurchTable _purchTable)
+    {
+        purchTable = _purchTable;
+        today      = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+
+        this.calcOrderTotal();
+
+        stagesJson = PoJourneyDataProvider::append(stagesJson, this.buildCreated());
+        stagesJson = PoJourneyDataProvider::append(stagesJson, this.buildConfirmation());
+        stagesJson = PoJourneyDataProvider::append(stagesJson, this.buildReceipts());
+        stagesJson = PoJourneyDataProvider::append(stagesJson, this.buildInvoices());
+        stagesJson = PoJourneyDataProvider::append(stagesJson, this.buildPayments());
+
+        this.calcClosed();
+
+        this.buildInsights();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>calcOrderTotal</Name>
+				<Source><![CDATA[
+    private void calcOrderTotal()
+    {
+        PurchLine purchLine;
+
+        select sum(LineAmount) from purchLine
+            where purchLine.PurchId   == purchTable.PurchId
+               && purchLine.IsDeleted == NoYes::No;
+
+        orderTotal = purchLine.LineAmount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildCreated</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// First circle: creation date, order total (shown by the card from po.total) and approval status.
+    /// </summary>
+    private str buildCreated()
+    {
+        VersioningDocumentState state     = purchTable.DocumentState;
+        TransDate               createdOn = DateTimeUtil::date(DateTimeUtil::applyTimeZoneOffset(
+                                                purchTable.CreatedDateTime, DateTimeUtil::getUserPreferredTimeZone()));
+        str                     stageState = 'done';
+
+        if (state == VersioningDocumentState::Rejected)
+        {
+            stageState = 'warn';
+            isRejected = true;
+        }
+
+        return this.stageJson('created', 100, stageState, '', false, 0, 0, enum2Str(state), createdOn);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildConfirmation</Name>
+				<Source><![CDATA[
+    private str buildConfirmation()
+    {
+        VendPurchOrderJour jour;
+        str                docs;
+        int                confirmations;
+        str                lastDocNum;
+        TransDate          lastDate;
+
+        while select PurchOrderDocNum, PurchOrderDate from jour
+            order by PurchOrderDate, RecId
+            where jour.PurchId == purchTable.PurchId
+        {
+            confirmations++;
+            lastDocNum = jour.PurchOrderDocNum;
+            lastDate   = jour.PurchOrderDate;
+            docs = PoJourneyDataProvider::append(docs,
+                PoJourneyDataProvider::docJson(jour.PurchOrderDocNum, jour.PurchOrderDate, 0, false, ''));
+        }
+
+        real pct = confirmations ? 100 : 0;
+
+        return this.stageJson('confirmation', pct, PoJourneyDataProvider::stateFor(pct), docs, false, 0, 0, lastDocNum, lastDate);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildReceipts</Name>
+				<Source><![CDATA[
+    private str buildReceipts()
+    {
+        VendPackingSlipJour  jour;
+        VendPackingSlipTrans trans;
+        PurchLine            purchLine;
+        str                  docs;
+
+        while select PackingSlipId, DeliveryDate, RecId from jour
+            order by DeliveryDate, RecId
+            where jour.PurchId == purchTable.PurchId
+        {
+            real value = 0;
+            real qty   = 0;
+
+            while select Qty from trans
+                where trans.VendPackingSlipJour == jour.RecId
+                join LineAmount, PurchQty from purchLine
+                    where purchLine.InventTransId == trans.InventTransId
+            {
+                qty += trans.Qty;
+
+                if (purchLine.PurchQty)
+                {
+                    value += purchLine.LineAmount * trans.Qty / purchLine.PurchQty;
+                }
+            }
+
+            receivedValue += value;
+            docs = PoJourneyDataProvider::append(docs,
+                PoJourneyDataProvider::docJson(jour.PackingSlipId, jour.DeliveryDate, value, true,
+                    strFmt('%1 qty', num2Str(qty, 0, 0, 1, 0))));
+        }
+
+        real pct = this.percent(receivedValue, orderTotal);
+
+        return this.stageJson('receipt', pct, PoJourneyDataProvider::stateFor(pct), docs, true, receivedValue, orderTotal, '', dateNull());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildInvoices</Name>
+				<Source><![CDATA[
+    private str buildInvoices()
+    {
+        VendInvoiceJour      jour;
+        VendInvoiceInfoTable pending;
+        str                  docs;
+
+        while select InvoiceId, InvoiceDate, SalesBalance, InvoiceAmount from jour
+            order by InvoiceDate, RecId
+            where jour.PurchId == purchTable.PurchId
+        {
+            invoicedNet   += jour.SalesBalance;
+            invoicedGross += jour.InvoiceAmount;
+            docs = PoJourneyDataProvider::append(docs,
+                PoJourneyDataProvider::docJson(jour.InvoiceId, jour.InvoiceDate, jour.InvoiceAmount, true, ''));
+        }
+
+        // Registered but not yet posted vendor invoices.
+        while select Num from pending
+            where pending.PurchId       == purchTable.PurchId
+               && pending.ParmJobStatus != ParmJobStatus::Executed
+        {
+            pendingInvoiceCount++;
+            docs = PoJourneyDataProvider::append(docs,
+                PoJourneyDataProvider::docJson(pending.Num, dateNull(), 0, false, 'pending'));
+        }
+
+        real pct = this.percent(invoicedNet, orderTotal);
+
+        return this.stageJson('invoice', pct, PoJourneyDataProvider::stateFor(pct), docs, true, invoicedNet, orderTotal, '', dateNull());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildPayments</Name>
+				<Source><![CDATA[
+    private str buildPayments()
+    {
+        VendInvoiceJour jour;
+        VendTrans       vendTrans;
+        VendTransOpen   vendTransOpen;
+        VendSettlement  settlement;
+        str             docs;
+
+        while select LedgerVoucher, InvoiceAccount, InvoiceDate from jour
+            where jour.PurchId == purchTable.PurchId
+            join RecId, AmountCur, SettleAmountCur from vendTrans
+                where vendTrans.Voucher   == jour.LedgerVoucher
+                   && vendTrans.AccountNum == jour.InvoiceAccount
+                   && vendTrans.TransDate  == jour.InvoiceDate
+        {
+            // Invoice transactions are credits (negative); settled part has the same sign.
+            paidAmount += -vendTrans.SettleAmountCur;
+
+            while select OffsetTransVoucher, TransDate, SettleAmountCur from settlement
+                order by TransDate
+                where settlement.TransRecId == vendTrans.RecId
+            {
+                docs = PoJourneyDataProvider::append(docs,
+                    PoJourneyDataProvider::docJson(settlement.OffsetTransVoucher, settlement.TransDate, -settlement.SettleAmountCur, true, ''));
+            }
+
+            while select AmountCur, DueDate from vendTransOpen
+                where vendTransOpen.RefRecId == vendTrans.RecId
+                   && vendTransOpen.DueDate  <  today
+            {
+                overdueAmount += -vendTransOpen.AmountCur;
+
+                if (!oldestOverdueDate || vendTransOpen.DueDate < oldestOverdueDate)
+                {
+                    oldestOverdueDate = vendTransOpen.DueDate;
+                }
+            }
+        }
+
+        real pct = this.percent(paidAmount, invoicedGross);
+
+        // Payment circle colour: red when something is overdue, otherwise by progress.
+        str stageState = overdueAmount > 0.01 ? 'warn' : PoJourneyDataProvider::stateFor(pct);
+
+        return this.stageJson('payment', pct, stageState, docs, true, paidAmount, invoicedGross, '', dateNull());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>calcClosed</Name>
+				<Source><![CDATA[
+    private void calcClosed()
+    {
+        isClosed = purchTable.PurchStatus == PurchStatus::Invoiced
+                && invoicedGross
+                && abs(invoicedGross - paidAmount) < 0.01;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildInsights</Name>
+				<Source><![CDATA[
+    private void buildInsights()
+    {
+        if (isRejected)
+        {
+            this.addInsight('{"code":"rejected","level":"risk"}');
+        }
+
+        if (purchTable.PurchStatus == PurchStatus::Backorder
+            && purchTable.DeliveryDate
+            && purchTable.DeliveryDate < today
+            && receivedValue < orderTotal)
+        {
+            this.addInsight(strFmt('{"code":"lateDelivery","level":"warn","days":%1,"amount":%2}',
+                int2Str(today - purchTable.DeliveryDate),
+                PoJourneyDataProvider::jNum(orderTotal - receivedValue)));
+        }
+
+        if (invoicedNet - receivedValue > 0.01)
+        {
+            this.addInsight(strFmt('{"code":"overInvoiced","level":"risk","amount":%1}',
+                PoJourneyDataProvider::jNum(invoicedNet - receivedValue)));
+        }
+
+        if (pendingInvoiceCount)
+        {
+            this.addInsight(strFmt('{"code":"pendingInvoices","level":"info","count":%1}', int2Str(pendingInvoiceCount)));
+        }
+
+        if (overdueAmount > 0.01)
+        {
+            this.addInsight(strFmt('{"code":"overduePayment","level":"risk","amount":%1,"date":%2}',
+                PoJourneyDataProvider::jNum(overdueAmount),
+                PoJourneyDataProvider::jDate(oldestOverdueDate)));
+        }
+
+        if (isClosed)
+        {
+            this.addInsight('{"code":"allDone","level":"ok"}');
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addInsight</Name>
+				<Source><![CDATA[
+    private void addInsight(str _json)
+    {
+        insightsJson = PoJourneyDataProvider::append(insightsJson, _json);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>toJson</Name>
+				<Source><![CDATA[
+    private str toJson()
+    {
+        str       lang      = subStr(currentUserLanguage(), 1, 2) == 'ar' ? 'ar' : 'en';
+
+        str po = '{'
+            + '"id":'            + PoJourneyDataProvider::jStr(purchTable.PurchId)
+            + ',"vendor":'       + PoJourneyDataProvider::jStr(purchTable.PurchName)
+            + ',"vendorAccount":'+ PoJourneyDataProvider::jStr(purchTable.OrderAccount)
+            + ',"currency":'     + PoJourneyDataProvider::jStr(purchTable.CurrencyCode)
+            + ',"status":'       + PoJourneyDataProvider::jStr(enum2Str(purchTable.PurchStatus))
+            + ',"total":'        + PoJourneyDataProvider::jNum(orderTotal)
+            + '}';
+
+        return '{"lang":' + PoJourneyDataProvider::jStr(lang)
+            + ',"po":' + po
+            + ',"stages":[' + stagesJson + ']'
+            + ',"insights":[' + insightsJson + ']}';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>stageJson</Name>
+				<Source><![CDATA[
+    private str stageJson(str _id, real _pct, str _state, str _docs,
+        boolean _hasAmounts, real _done, real _base, str _meta, TransDate _date)
+    {
+        str json = '{"id":' + PoJourneyDataProvider::jStr(_id)
+            + ',"pct":'   + PoJourneyDataProvider::jNum(_pct)
+            + ',"state":' + PoJourneyDataProvider::jStr(_state)
+            + ',"docs":[' + _docs + ']';
+
+        if (_hasAmounts)
+        {
+            json += ',"done":' + PoJourneyDataProvider::jNum(_done)
+                  + ',"base":' + PoJourneyDataProvider::jNum(_base);
+        }
+        else
+        {
+            json += ',"meta":' + PoJourneyDataProvider::jStr(_meta)
+                  + ',"date":' + PoJourneyDataProvider::jDate(_date);
+        }
+
+        return json + '}';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>docJson</Name>
+				<Source><![CDATA[
+    private static str docJson(str _no, TransDate _date, real _amount, boolean _hasAmount, str _note)
+    {
+        return '{"no":'    + PoJourneyDataProvider::jStr(_no)
+            + ',"date":'   + PoJourneyDataProvider::jDate(_date)
+            + ',"amount":' + (_hasAmount ? PoJourneyDataProvider::jNum(_amount) : 'null')
+            + ',"note":'   + PoJourneyDataProvider::jStr(_note)
+            + '}';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>percent</Name>
+				<Source><![CDATA[
+    private real percent(real _value, real _base)
+    {
+        return _base ? decRound(_value * 100 / _base, 1) : 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>stateFor</Name>
+				<Source><![CDATA[
+    private static str stateFor(real _pct)
+    {
+        if (_pct >= 100)
+        {
+            return 'done';
+        }
+
+        return _pct > 0 ? 'partial' : 'pending';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>append</Name>
+				<Source><![CDATA[
+    private static str append(str _list, str _item)
+    {
+        if (!_item)
+        {
+            return _list;
+        }
+
+        return _list ? _list + ',' + _item : _item;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>jStr</Name>
+				<Source><![CDATA[
+    private static str jStr(str _value)
+    {
+        str s = strReplace(_value, '\\', '\\\\');
+        s = strReplace(s, '"',  '\\"');
+        s = strReplace(s, '\n', ' ');
+        s = strReplace(s, '\r', ' ');
+        s = strReplace(s, '\t', ' ');
+
+        return '"' + s + '"';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>jNum</Name>
+				<Source><![CDATA[
+    private static str jNum(real _value)
+    {
+        // 2 decimals, '.' as decimal separator, no thousands separator.
+        return num2Str(_value, 0, 2, 1, 0);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>jDate</Name>
+				<Source><![CDATA[
+    private static str jDate(TransDate _date)
+    {
+        if (!_date)
+        {
+            return 'null';
+        }
+
+        return PoJourneyDataProvider::jStr(date2Str(_date, 321,
+            DateDay::Digits2, DateSeparator::Hyphen,
+            DateMonth::Digits2, DateSeparator::Hyphen,
+            DateYear::Digits4, DateFlags::None));
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

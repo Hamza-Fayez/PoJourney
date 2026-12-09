@@ -1,0 +1,144 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>PoJourneyControl</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Run-time side of the purchase order journey: an extensible control whose client part
+/// (resources PoJourneyControlHTM / JS / CSS) draws the animated lifecycle card from one JSON
+/// document (property Data). The browser calls back for drill-down (OpenStage) and close (CloseCard).
+/// </summary>
+[FormControlAttribute('PoJourneyControl', '/resources/html/PoJourneyControl', classStr(PoJourneyControlBuild))]
+public class PoJourneyControl extends FormTemplateControl
+{
+    FormProperty data;
+    PurchId      purchId;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>new</Name>
+				<Source><![CDATA[
+    public void new(FormBuildControl _build, FormRun _formRun)
+    {
+        super(_build, _formRun);
+
+        this.setTemplateId('PoJourneyControl');
+        this.setResourceBundleName('/resources/html/PoJourneyControl');
+
+        data = this.addProperty(methodStr(PoJourneyControl, parmData), Types::String);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>applyBuild</Name>
+				<Source><![CDATA[
+    public void applyBuild()
+    {
+        super();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmData</Name>
+				<Source><![CDATA[
+    [FormPropertyAttribute(FormPropertyKind::Value, 'Data', true)]
+    public str parmData(str _value = data.parmValue())
+    {
+        if (!prmIsDefault(_value))
+        {
+            data.setValueOrBinding(_value);
+        }
+
+        return data.parmValue();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>show</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads the lifecycle of a purchase order and sends it to the browser, which plays the card.
+    /// </summary>
+    /// <param name = "_purchTable">The purchase order to show.</param>
+    public void show(PurchTable _purchTable)
+    {
+        purchId = _purchTable.PurchId;
+        this.parmData(PoJourneyDataProvider::buildJson(_purchTable));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>openStage</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Called by the browser when the user clicks Details under a stage: closes the card and opens
+    /// the standard page of that stage for the purchase order.
+    /// </summary>
+    /// <param name = "_stageId">created, confirmation, receipt, invoice or payment.</param>
+    [FormCommandAttribute('OpenStage')]
+    public void openStage(str _stageId)
+    {
+        PurchTable   purchTable = PurchTable::find(purchId);
+        Args         args       = new Args();
+        MenuFunction menuFunction;
+
+        if (!purchTable)
+        {
+            return;
+        }
+
+        args.record(purchTable);
+
+        switch (_stageId)
+        {
+            case 'created':
+                menuFunction = new MenuFunction(menuItemDisplayStr(PurchTable), MenuItemType::Display);
+                break;
+
+            case 'confirmation':
+                menuFunction = new MenuFunction(menuItemDisplayStr(VendPurchOrderJournal), MenuItemType::Display);
+                break;
+
+            case 'receipt':
+                menuFunction = new MenuFunction(menuItemDisplayStr(VendPackingSlipJournal), MenuItemType::Display);
+                break;
+
+            case 'invoice':
+                menuFunction = new MenuFunction(menuItemDisplayStr(VendInvoiceJournal), MenuItemType::Display);
+                break;
+
+            case 'payment':
+                // vendor transactions of the invoice account: payments and settlements
+                args.record(VendTable::find(purchTable.InvoiceAccount));
+                menuFunction = new MenuFunction(menuItemDisplayStr(VendTrans), MenuItemType::Display);
+                break;
+
+            default:
+                return;
+        }
+
+        this.formRun().close();
+        menuFunction.run(args);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>closeCard</Name>
+				<Source><![CDATA[
+    [FormCommandAttribute('CloseCard')]
+    public void closeCard()
+    {
+        this.formRun().close();
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

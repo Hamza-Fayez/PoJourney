@@ -1,0 +1,37 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxFormExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+	<Name>PurchTable.PoJourney</Name>
+	<ControlModifications />
+	<Controls>
+		<AxFormExtensionControl xmlns="">
+			<Name>PoJourneyGroup</Name>
+			<FormControl xmlns=""
+				i:type="AxFormButtonGroupControl">
+				<Name>PoJourneyGroup</Name>
+				<Type>ButtonGroup</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormMenuFunctionButtonControl">
+						<Name>PoJourneyButton</Name>
+						<HelpText>@POJ:JourneyHelp</HelpText>
+						<Type>MenuFunctionButton</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataSource>PurchTable</DataSource>
+						<MenuItemName>PoJourney</MenuItemName>
+						<MultiSelect>No</MultiSelect>
+						<NeedsRecord>Yes</NeedsRecord>
+						<Text>@POJ:Button</Text>
+					</AxFormControl>
+				</Controls>
+				<Caption>@POJ:Group</Caption>
+			</FormControl>
+			<Parent>PurchOrder</Parent>
+		</AxFormExtensionControl>
+	</Controls>
+	<DataSources />
+	<Parts />
+	<PropertyModifications />
+</AxFormExtension>
