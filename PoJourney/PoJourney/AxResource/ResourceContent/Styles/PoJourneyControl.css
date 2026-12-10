@@ -3,7 +3,7 @@
 .poj {
     --fg: #323130; --muted: #605e5c; --soft: #a19f9d; --line: #edebe9; --line2: #c8c6c4; --hover: #f3f2f1;
     --accent: #0078d4; --ok: #107c10; --err: #a4262c;
-    --top: 116px; --dot: 48px;
+    --top: 116px; --dot: 48px; --block: 176px;   /* one width for everything written above and below a circle */
     --ease: cubic-bezier(0.1, 0.9, 0.2, 1);
     --spring: cubic-bezier(0.34, 1.45, 0.64, 1); --spring-ms: 500ms;   /* replaced by a real spring from JS */
     box-sizing: border-box; width: 100%; padding: 20px 24px; background: #fff; color: var(--fg);
@@ -59,11 +59,11 @@
 .poj-top { height: var(--top); width: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding-bottom: 10px; }
 .poj-title { font-weight: 600; font-size: 14px; white-space: nowrap; }
 .poj-date { font-size: 12px; color: var(--muted); }
-.poj-entry { display: flex; justify-content: center; gap: 8px; font-size: 12px; line-height: 18px; white-space: nowrap; }
+.poj-entry { display: flex; justify-content: space-between; gap: 8px; width: var(--block); max-width: 100%; font-size: 12px; line-height: 18px; white-space: nowrap; }
 .poj-entry-date { color: var(--muted); }
 .poj-entry b { font-weight: 600; }
 .poj-entry-tag { color: #8a6d00; }
-.poj-entry-more { color: var(--accent); }
+.poj-entry-more { justify-content: center; color: var(--accent); }
 
 /* circle */
 .poj-dot { position: relative; width: var(--dot); height: var(--dot); flex: none; opacity: .3; transition: transform var(--spring-ms) var(--spring); }
@@ -92,17 +92,19 @@
 .poj-col.is-current.is-warn .poj-dot::after { border-color: var(--err); }
 
 /* below the circle */
-.poj-bottom { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 10px; }
-.poj-hl { display: inline-flex; gap: 6px; padding: 2px 8px; border-radius: 2px; font-size: 12px; white-space: nowrap; }
+.poj-bottom { display: flex; flex-direction: column; align-items: center; width: 100%; padding-top: 12px; }
+.poj-rows { display: flex; flex-direction: column; gap: 4px; width: var(--block); max-width: 100%; min-height: 52px; }
+.poj-hl { display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 24px; padding: 0 8px; border-radius: 2px; font-size: 12px; white-space: nowrap; }
 .poj-hl b { font-weight: 600; }
-.poj-hl.is-total   { background: #deecf9; color: #004578; font-size: 13px; }
+.poj-hl.is-total   { background: #deecf9; color: #004578; }
 .poj-hl.is-done    { background: #dff6dd; color: #0b5a08; }
 .poj-hl.is-partial { background: #deecf9; color: #004578; }
 .poj-hl.is-rest    { background: #fff4ce; color: #6d5700; }
 .poj-hl.is-late    { background: #fde7e9; color: var(--err); }
-.poj-meta { font-size: 12px; color: var(--muted); }
+.poj-meta { height: 24px; line-height: 24px; font-size: 12px; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.poj-meta.is-doc { background: #f3f2f1; color: var(--fg); border-radius: 2px; padding: 0 8px; font-variant-numeric: tabular-nums; }
 .poj-btn {
-    margin-top: 4px; height: 28px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 2px;
+    margin-top: 10px; height: 28px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 2px;
     background: #fff; color: var(--fg); font-size: 13px; cursor: pointer; transition: background .15s, border-color .15s;
 }
 .poj-btn:hover { background: var(--hover); border-color: #8a8886; }
@@ -124,3 +126,32 @@
 
 @keyframes poj-sweep { from { background-position: -140px 0; } to { background-position: calc(100% + 140px) 0; } }
 @keyframes poj-breathe { 0% { transform: scale(.9); opacity: .65; } 70%, 100% { transform: scale(1.4); opacity: 0; } }
+
+/* ---------------- hosted in D365 (form PoJourneyDialog, WindowType Popup) ----------------
+   The client centres a pop-up form in a fixed 579px "lightbox". Scoped to this form only
+   (same technique as the standard SysBoxForm customizer), the card gets its own width and
+   the lightbox margins are dropped so the card is the pop-up. */
+div[data-dyn-form-name="PoJourneyDialog"] .lightbox {
+    width: min(1180px, 94vw);
+    max-height: 92vh;
+    top: 50%;
+    overflow: auto;
+}
+div[data-dyn-form-name="PoJourneyDialog"] .lightbox > .rootContent-lightBox {
+    display: block;
+    margin: 0;
+    overflow: visible;
+}
+div[data-dyn-form-name="PoJourneyDialog"] .poj-host {
+    width: 100% !important;
+    min-width: 0 !important;   /* the form control keeps a design width; let the card follow the pop-up instead */
+    height: auto !important;
+    overflow: clip;   /* the card slides in: its start offset must not give the pop-up a scrollbar */
+}
+
+/* small screens and zoomed browsers: narrower stages so all five fit; anything left scrolls inside the timeline */
+@media (max-width: 1100px) {
+    .poj { --col: 160px; --block: 150px; }
+}
+
+.poj:focus { outline: none; }

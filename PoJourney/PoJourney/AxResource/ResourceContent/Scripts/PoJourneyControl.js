@@ -254,7 +254,12 @@
 
     Journey.prototype.destroy = function () {
         this.stop();
+        this.dropKey();
         this.root.innerHTML = '';
+    };
+
+    Journey.prototype.dropKey = function () {
+        if (this.onKey) { document.removeEventListener('keydown', this.onKey, true); this.onKey = null; }
     };
 
     /* ---------------- DOM ---------------- */
@@ -288,12 +293,21 @@
             x.setAttribute('aria-label', 'Close');
             x.onclick = function () { self.opts.onClose(); };
             head.appendChild(x);
+            // Esc closes the card wherever the focus is; the listener removes itself once the card is gone
+            this.dropKey();
+            this.onKey = function (e) {
+                if (!document.body.contains(wrap)) { self.dropKey(); return; }
+                if (e.key === 'Escape') { e.stopPropagation(); self.opts.onClose(); }
+            };
+            document.addEventListener('keydown', this.onKey, true);
+            wrap.tabIndex = -1;
+            setTimeout(function () { if (document.body.contains(wrap)) { wrap.focus({ preventScroll: true }); } }, 0);
         }
         wrap.appendChild(head);
 
         // timeline
         var flow = el('div', 'poj-flow');
-        flow.style.gridTemplateColumns = 'repeat(' + stages.length + ', minmax(150px, 1fr))';
+        flow.style.gridTemplateColumns = 'repeat(' + stages.length + ', minmax(var(--col, 196px), 1fr))';
         var rail = el('div', 'poj-rail');
         rail.style.insetInlineStart = (50 / stages.length) + '%';
         rail.style.insetInlineEnd = (50 / stages.length) + '%';
@@ -369,28 +383,27 @@
         col.appendChild(dot);
 
         // below the circle: highlighted amounts + details
+        // Every stage gets the same two-row block (label left, figure right), so figures
+        // and Details buttons line up across the whole card whatever a stage has to show.
         var bottom = el('div', 'poj-bottom');
+        var rows = el('div', 'poj-rows');
+        var figure = function (cls, label, value) {
+            var row = el('div', 'poj-hl ' + cls);
+            row.appendChild(sc('span', null, label));
+            row.appendChild(sc('b', null, value));
+            rows.appendChild(row);
+        };
         if (s.id === 'created') {
-            var tot = el('div', 'poj-hl is-total');
-            tot.appendChild(sc('span', null, t.total));
-            tot.appendChild(sc('b', null, fmt(po.total)));
-            bottom.appendChild(tot);
-            if (s.meta) { bottom.appendChild(sc('div', 'poj-meta', s.meta)); }
+            figure('is-total', t.total, fmt(po.total));
+            if (s.meta) { rows.appendChild(sc('div', 'poj-meta', s.meta)); }
         } else if (hasAmounts(s)) {
-            var doneHl = el('div', 'poj-hl is-' + (state === 'done' ? 'done' : 'partial'));
-            doneHl.appendChild(sc('span', null, t.doneLbl[s.id] || ''));
-            doneHl.appendChild(sc('b', null, fmt(s.done)));
-            bottom.appendChild(doneHl);
+            figure('is-' + (state === 'done' ? 'done' : 'partial'), t.doneLbl[s.id] || '', fmt(s.done));
             var rest = (Number(s.base) || 0) - (Number(s.done) || 0);
-            if (rest > 0.005) {
-                var restHl = el('div', 'poj-hl is-rest' + (state === 'warn' ? ' is-late' : ''));
-                restHl.appendChild(sc('span', null, t.remaining));
-                restHl.appendChild(sc('b', null, fmt(rest)));
-                bottom.appendChild(restHl);
-            }
+            if (rest > 0.005) { figure('is-rest' + (state === 'warn' ? ' is-late' : ''), t.remaining, fmt(rest)); }
         } else if (s.meta) {
-            bottom.appendChild(sc('div', 'poj-meta', s.meta));
+            rows.appendChild(sc('div', 'poj-meta is-doc', s.meta));
         }
+        bottom.appendChild(rows);
         var btn = el('button', 'poj-btn', t.details);
         btn.type = 'button';
         btn.onclick = function () { if (self.opts.onOpen) { self.opts.onOpen(s.id, s); } };
@@ -404,7 +417,8 @@
         return c;
     };
 
-    Journey.prototype.renderInsights = function () {
+    /** Rows take their space from the start (the card never changes size) and appear at time `at`. */
+    Journey.prototype.renderInsights = function (at) {
         var self = this, items = this.data.insights || [], cur = (this.data.po || {}).currency || '';
         this.insightsEl.innerHTML = '';
         items.forEach(function (ins, k) {
@@ -421,8 +435,8 @@
             row.appendChild(msg);
             self.insightsEl.appendChild(row);
             self.anim(row, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
-                { delay: k * 110, spring: 'soft' });
-            self.after(k * 110, function () { self.scramble(msg, 0); });
+                { delay: at + k * 110, spring: 'soft' });
+            self.after(at + k * 110, function () { self.scramble(msg, 0); });
         });
     };
 
@@ -467,7 +481,8 @@
         });
 
         // 4. insights slide in, then the card settles into its live state
-        this.after(t + 950, function () { self.renderInsights(); self.goLive(); });
+        this.renderInsights(t + 950);
+        this.after(t + 950, function () { self.goLive(); });
     };
 
     /** The solid line grows from circle i-1 to circle i, led by a small comet. */
